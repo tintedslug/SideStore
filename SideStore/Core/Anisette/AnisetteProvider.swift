@@ -25,7 +25,7 @@ enum AnisetteProvider {
         var servers = serverUrlStrings.compactMap { URL(string: $0) }
         if servers.isEmpty {
             // Sign-in falls back to the same list, so its identity has to stay usable without a synced one.
-            servers = AppConstants.Anisette.Servers.preferredForSignIn.compactMap { URL(string: $0) }
+            servers = await preferredServers(active: []).compactMap { URL(string: $0) }
         }
         guard !servers.isEmpty else {
             throw AnisetteError.noServersConfigured
@@ -140,7 +140,7 @@ extension AnisetteProvider {
             _ = try? await AnisetteServersManager.shared.syncWithRemote()
             active = await AnisetteServersManager.shared.getActiveServerURLs()
         }
-        if active.isEmpty { active = AppConstants.Anisette.Servers.preferredForSignIn }
+        if active.isEmpty { active = await preferredServers(active: []) }
         let preferred = await preferredServers(active: active)
 
         let selected = UserDefaults.standard.menuAnisetteURL
