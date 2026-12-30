@@ -135,7 +135,8 @@ public final class AuthManager: @unchecked Sendable {
         debugLog("[AuthManager] Signing in again: \(error.localizedDescription)")
         let handler = SignInFlowHandler(presentingViewController: presenter)
         do {
-            let (_, session) = try await AccountSignIn(handler: handler, isCancelled: { false })
+            // Signing out or importing another account meanwhile must not be undone.
+            let (_, session) = try await AccountSignIn(handler: handler, isCancelled: { self.currentAppleID != appleID })
                 .run(appleID: appleID, password: password)
             self.session = session
             return session

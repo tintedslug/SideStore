@@ -388,7 +388,7 @@ struct AccountSignIn {
         let handler = self.handler
         let xcodeVersion = await AnisetteConfigManager.shared.resolvedXcodeVersion()
 
-        return try await AuthManager.shared.signIn(
+        let result = try await AuthManager.shared.signIn(
             appleID: appleID,
             password: password,
             anisetteData: anisetteData,
@@ -400,5 +400,8 @@ struct AccountSignIn {
                 try await handler.verificationCode(for: request)
             }
         )
+        // This can take minutes. Nothing is saved for a sign-in that was cancelled meanwhile.
+        try await self.checkSignInCancelled()
+        return result
     }
 }

@@ -87,7 +87,7 @@ extension AnisetteProvider {
         let identifier = await config.resolveDeviceIdentifier()
         let headers = await config.makeRequestHeaders()
         let selected = URL(string: UserDefaults.standard.menuAnisetteURL)
-        let preferred = AppConstants.Anisette.Servers.preferredForSignIn.compactMap { URL(string: $0) }
+        let preferred = await preferredServers(active: servers.map(\.absoluteString)).compactMap { URL(string: $0) }
 
         let pinned = UserDefaults.standard.disableAnisetteRotation
         let home = (pinned ? selected : signInServer ?? selected) ?? servers[0]
@@ -104,6 +104,17 @@ extension AnisetteProvider {
         if !pinned { UserDefaults.standard.menuAnisetteURL = server.absoluteString }
         debugLog("[AnisetteProvider] \(server.absoluteString) answered for the identity of \(home.absoluteString)")
         return data
+    }
+
+    /// The preferred servers this person lets the app use: not a hidden one, and only listed ones with a list of their own.
+    private static func preferredServers(active: [String]) async -> [String] {
+        let manager = AnisetteServersManager.shared
+        let source = UserDefaults.standard.menuAnisetteList
+        let ownList = await manager.isOfflineMode || !(source.isEmpty || source == AnisetteServersManager.defaultSource)
+        let hidden = await manager.loadLocalServers().filter(\.isHidden).map(\.address)
+        return AppConstants.Anisette.Servers.preferredForSignIn.filter {
+            active.contains($0) || (!ownList && !hidden.contains($0))
+        }
     }
 
     /// The server that made the saved identity. The selected one can change with the server list.
@@ -129,8 +140,8 @@ extension AnisetteProvider {
             _ = try? await AnisetteServersManager.shared.syncWithRemote()
             active = await AnisetteServersManager.shared.getActiveServerURLs()
         }
-        let preferred = AppConstants.Anisette.Servers.preferredForSignIn
-        if active.isEmpty { active = preferred }
+        if active.isEmpty { active = AppConstants.Anisette.Servers.preferredForSignIn }
+        let preferred = await preferredServers(active: active)
 
         let selected = UserDefaults.standard.menuAnisetteURL
         if UserDefaults.standard.disableAnisetteRotation, let url = URL(string: selected) {
