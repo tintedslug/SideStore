@@ -6,6 +6,6 @@
     branch = develop
 [submodule "Dependencies/SideSign"]
 	path = Dependencies/SideSign
-	url = https://github.com/LiveContainer/SideSign
-	branch = main
+	url = https://github.com/tintedslug/SideSign
+	branch = signin-fixes
 

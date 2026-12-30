@@ -73,6 +73,10 @@ public extension UserDefaults
         get { self.string(forKey: #function) }
         set { self.set(newValue, forKey: #function) }
     }
+    @objc var signInAnisetteServer: String? {
+        get { self.string(forKey: #function) }
+        set { self.set(newValue, forKey: #function) }
+    }
     @objc var signInAnisetteUserAgent: String? {
         get { self.string(forKey: #function) }
         set { self.set(newValue, forKey: #function) }

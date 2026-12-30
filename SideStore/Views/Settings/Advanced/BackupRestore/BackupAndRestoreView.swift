@@ -12,10 +12,6 @@ struct BackupAndRestoreView: View {
     @State private var showingImportPasswordAlert = false
     @State private var importFilePassword = ""
     
-    @State private var importedAccount: ImportedAccount? = nil
-    @State private var showingApplePasswordAlert = false
-    @State private var applePasswordInput = ""
-    
     @State private var alertTitle = ""
     @State private var alertMessage = ""
     @State private var showingMessageAlert = false
@@ -151,19 +147,6 @@ struct BackupAndRestoreView: View {
         } message: {
             Text("Enter the password used to encrypt this backup file.")
         }
-        .alert("Apple ID Password", isPresented: $showingApplePasswordAlert) {
-            SecureField("Password", text: $applePasswordInput)
-            SwiftUI.Button("Sign In") {
-                performAppleSignIn()
-            }
-            SwiftUI.Button("Cancel", role: .cancel) {}
-        } message: {
-            if let email = importedAccount?.email {
-                Text("Please enter Apple ID password for \(email) to complete sign-in.")
-            } else {
-                Text("Please enter your Apple ID password to complete sign-in.")
-            }
-        }
         .alert(alertTitle, isPresented: $showingMessageAlert) {
             SwiftUI.Button("OK", role: .cancel) {}
         } message: {
@@ -236,26 +219,14 @@ struct BackupAndRestoreView: View {
         Task { @MainActor in
             do {
                 let account = try await ImportExport.importAccount(data, filePassword: importFilePassword)
-                self.importedAccount = account
-                
-                if let pass = account.password, !pass.isEmpty {
-                    showAlert(title: "Account Imported", message: "Account \(account.email) imported successfully!")
-                } else {
-                    self.applePasswordInput = ""
-                    self.showingApplePasswordAlert = true
-                }
+                // A backup holds no session, so only a real sign-in makes the account usable.
+                showAlert(title: "Account Imported", message: "To finish, go to Settings and sign in with \(account.email).")
             } catch {
                 showAlert(title: "Import Error", message: error.localizedDescription)
             }
         }
     }
     
-    private func performAppleSignIn() {
-        guard let account = importedAccount, !applePasswordInput.isEmpty else { return }
-        AuthManager.shared.password = applePasswordInput
-        showAlert(title: "Account Imported", message: "Account \(account.email) imported successfully!")
-    }
-
     private func showAlert(title: String, message: String) {
         self.alertTitle = title
         self.alertMessage = message

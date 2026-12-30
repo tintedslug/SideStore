@@ -31,11 +31,14 @@ enum AnisetteProvider {
             throw AnisetteError.noServersConfigured
         }
 
+        if let blob = AnisetteConfigManager.shared.anisetteAdiBlob.flatMap({ Data(base64Encoded: $0) }) {
+            return try await fetchForSavedIdentity(blob, servers: servers)
+        }
+
         let lastServer = UserDefaults.standard.menuAnisetteURL
         let startIndex = servers.firstIndex(where: { $0.absoluteString == lastServer }) ?? 0
 
         let provider = SideSign.AnisetteDataManager.shared
-        let existingBlob = AnisetteConfigManager.shared.anisetteAdiBlob.flatMap { Data(base64Encoded: $0) }
         let identifier = await AnisetteConfigManager.shared.resolveDeviceIdentifier()
         let headers = await AnisetteConfigManager.shared.makeRequestHeaders()
 
@@ -43,7 +46,7 @@ enum AnisetteProvider {
             servers: UserDefaults.standard.disableAnisetteRotation ? [servers[startIndex]] : servers,
             startIndex: startIndex,
             identifier: identifier,
-            existingAdiBlob: existingBlob,
+            existingAdiBlob: nil,
             headers: headers,
             onError: { error in
                 if let anisetteError = error as? SideSign.AnisetteError,
@@ -75,6 +78,40 @@ enum AnisetteProvider {
     }
 }
 
+// MARK: - Saved identity
+
+extension AnisetteProvider {
+    /// Headers for the identity the account is signed in with. Never makes a new one: Apple ends the session with it.
+    private static func fetchForSavedIdentity(_ blob: Data, servers: [URL]) async throws -> ALTAnisetteData {
+        let config = AnisetteConfigManager.shared
+        let identifier = await config.resolveDeviceIdentifier()
+        let headers = await config.makeRequestHeaders()
+        let selected = URL(string: UserDefaults.standard.menuAnisetteURL)
+        let preferred = AppConstants.Anisette.Servers.preferredForSignIn.compactMap { URL(string: $0) }
+
+        let pinned = UserDefaults.standard.disableAnisetteRotation
+        let home = (pinned ? selected : signInServer ?? selected) ?? servers[0]
+        let others = pinned ? [] : [selected].compactMap { $0 } + preferred + servers
+
+        let (data, server) = try await SavedIdentity.fetch(home: home, others: others) { server in
+            try await SideSign.AnisetteDataManager.shared.fetchAnisetteData(
+                mode: .remote(server: server),
+                identifier: identifier,
+                existingAdiBlob: blob,
+                headers: headers
+            ).data
+        }
+        if !pinned { UserDefaults.standard.menuAnisetteURL = server.absoluteString }
+        debugLog("[AnisetteProvider] \(server.absoluteString) answered for the identity of \(home.absoluteString)")
+        return data
+    }
+
+    /// The server that made the saved identity. The selected one can change with the server list.
+    static var signInServer: URL? {
+        UserDefaults.standard.signInAnisetteServer.flatMap { URL(string: $0) }
+    }
+}
+
 // MARK: - Sign-in
 
 /// An anisette identity that is only kept once Apple has accepted it.
@@ -101,7 +138,7 @@ extension AnisetteProvider {
         }
 
         let ordered = active.filter { $0 == selected }
-            + preferred.filter { $0 != selected && active.contains($0) }
+            + preferred.filter { $0 != selected }
             + active.filter { $0 != selected && !preferred.contains($0) }
         return ordered.compactMap { URL(string: $0) }
     }
@@ -140,12 +177,20 @@ extension AnisetteProvider {
     }
 
     /// Keeps the identity Apple accepted, with the server and client it belongs to.
-    static func save(_ identity: SignInIdentity, from attempt: SignInAttempt) {
+    static func save(_ identity: SignInIdentity, from attempt: SignInAttempt) async {
         let config = AnisetteConfigManager.shared
         config.anisetteIdentifier = identity.identifier.uuidString
         config.anisetteAdiBlob = identity.adiBlob.base64EncodedString()
         config.signInClient = attempt.client
+        // Overrides win over signInClient, so one Apple refused must not stay for the requests after sign-in.
+        var overrides = await config.loadConfig()
+        if overrides.clientInfo != attempt.client.clientInfo || overrides.userAgent != attempt.client.userAgent {
+            overrides.clientInfo = attempt.client.clientInfo
+            overrides.userAgent = attempt.client.userAgent
+            await config.saveConfig(overrides)
+        }
         UserDefaults.standard.menuAnisetteURL = attempt.server.absoluteString
+        UserDefaults.standard.signInAnisetteServer = attempt.server.absoluteString
         // Later requests have to come from the same kind of identity.
         UserDefaults.standard.useOnDeviceAnisette = false
         SideSign.AnisetteDataManager.shared.clearCache()
